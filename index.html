@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Schema Designer</title>
+<style>
+  :root{
+    --bg:#0f1420; --grid:#1a2133; --panel:#161c2b; --line:#2a3350; --text:#e6e9f2; --mute:#8b93ab;
+    --accent:#5b8cff; --danger:#ff6b6b; --ok:#3ddc97;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:13px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overflow:hidden}
+  #viewport{position:absolute;inset:48px 0 0 0;overflow:hidden;cursor:grab;touch-action:none;
+    background-image:radial-gradient(var(--grid) 1.2px,transparent 1.2px);background-size:24px 24px}
+  #viewport.panning{cursor:grabbing}
+  #world{position:absolute;left:0;top:0;transform-origin:0 0}
+  #wires{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none}
+  #wires path.hit{stroke:transparent;stroke-width:14;fill:none;pointer-events:stroke;cursor:pointer}
+  #wires path.vis{stroke:#6f7ca3;stroke-width:2;fill:none;pointer-events:none}
+  #wires g.sel path.vis{stroke:var(--accent);stroke-width:3}
+  #wires g:hover path.vis{stroke:#9fb3ff}
+  #wires text{fill:#c9d3f5;font-size:11px;font-weight:700;pointer-events:none}
+  #wires .del circle{fill:var(--danger);cursor:pointer;pointer-events:all}
+  #wires .del text{fill:#fff;font-size:13px;pointer-events:none}
+  #wires .temp{stroke:var(--accent);stroke-width:2;stroke-dasharray:6 4;fill:none}
+
+  header{position:absolute;left:0;right:0;top:0;height:48px;display:flex;align-items:center;gap:8px;padding:0 14px;background:var(--panel);border-bottom:1px solid var(--line);z-index:10}
+  header h1{font-size:15px;margin:0 12px 0 0;font-weight:700;letter-spacing:.2px}
+  header .sp{flex:1}
+  button.btn{background:#222a40;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 12px;font:inherit;cursor:pointer}
+  button.btn:hover{background:#2b3552}
+  button.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  button.btn.primary:hover{background:#7aa0ff}
+  .hint{color:var(--mute);font-size:12px}
+
+  .table{position:absolute;width:340px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.35);user-select:none}
+  .table.dragging{box-shadow:0 12px 36px rgba(0,0,0,.55);z-index:5}
+  .thead{height:36px;display:flex;align-items:center;gap:6px;padding:0 8px 0 12px;border-radius:9px 9px 0 0;cursor:move;color:#0d1220}
+  .thead input{flex:1;min-width:0;background:transparent;border:0;outline:0;font:700 14px system-ui,sans-serif;color:#0d1220;cursor:text}
+  .thead input:focus{background:rgba(255,255,255,.35);border-radius:4px}
+  .thead .x{border:0;background:transparent;color:#0d1220;font-size:18px;cursor:pointer;opacity:.6;line-height:1;padding:0 4px}
+  .thead .x:hover{opacity:1}
+  .row{position:relative;height:30px;display:flex;align-items:center;gap:4px;padding:0 10px;border-top:1px solid var(--line)}
+  .row:hover{background:#1c2438}
+  .row.target{background:#22325e}
+  .row input,.row select{background:transparent;color:var(--text);border:1px solid transparent;border-radius:4px;font:inherit;height:22px;outline:0;min-width:0}
+  .row input:hover,.row select:hover{border-color:var(--line)}
+  .row input:focus,.row select:focus{border-color:var(--accent);background:#0f1420}
+  .row .cn{flex:1}
+  .row select{width:104px;color:var(--mute);cursor:pointer}
+  .row select option{background:#161c2b}
+  .tag{width:26px;height:20px;border-radius:4px;border:1px solid var(--line);background:transparent;color:#5d6685;font:700 9.5px system-ui;cursor:pointer;padding:0}
+  .tag.on.pk{background:#f5c04a;border-color:#f5c04a;color:#2a1f00}
+  .tag.on.nn{background:var(--ok);border-color:var(--ok);color:#00301c}
+  .tag.on.uq{background:#b48cff;border-color:#b48cff;color:#1e0a40}
+  .rx{border:0;background:transparent;color:var(--mute);cursor:pointer;font-size:15px;width:16px;padding:0}
+  .rx:hover{color:var(--danger)}
+  .dot{position:absolute;top:50%;width:12px;height:12px;margin-top:-6px;border-radius:50%;background:var(--bg);border:2px solid #6f7ca3;cursor:crosshair;z-index:2}
+  .dot:hover{background:var(--accent);border-color:var(--accent);transform:scale(1.25)}
+  .dot.l{left:-7px}.dot.r{right:-7px}
+  .addcol{height:30px;display:flex;align-items:center;padding:0 12px;border-top:1px solid var(--line);color:var(--mute);cursor:pointer;border-radius:0 0 9px 9px}
+  .addcol:hover{color:var(--text);background:#1c2438}
+
+  #sql{position:absolute;right:14px;bottom:14px;width:min(520px,calc(100% - 28px));max-height:60%;display:none;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 40px rgba(0,0,0,.5);z-index:20}
+  #sql.open{display:flex}
+  #sql .bar{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line)}
+  #sql .bar b{flex:1}
+  #sql pre{margin:0;padding:12px;overflow:auto;font:12px/1.55 ui-monospace,Menlo,Consolas,monospace;color:#cfe0ff;white-space:pre;user-select:text}
+  #imp{position:absolute;left:50%;top:64px;transform:translateX(-50%);width:min(640px,calc(100% - 28px));display:none;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 40px rgba(0,0,0,.5);z-index:25}
+  #imp.open{display:flex}
+  #imp .bar{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line)}
+  #imp .bar b{flex:1}
+  #imp textarea{height:280px;margin:12px;background:#0f1420;color:#cfe0ff;border:1px solid var(--line);border-radius:8px;padding:10px;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;resize:vertical;outline:0}
+  #imp .bar2{display:flex;gap:8px;padding:0 12px 8px;align-items:center}
+  #imp .sp{flex:1}
+  #impMsg{padding:0 12px 12px;min-height:18px}
+  #impMsg.err{color:var(--danger)}
+  #zoom{position:absolute;left:14px;bottom:14px;display:flex;gap:6px;align-items:center;z-index:10}
+  #toast{position:absolute;left:50%;top:60px;transform:translateX(-50%);background:#222a40;border:1px solid var(--line);padding:6px 12px;border-radius:8px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:30}
+  #toast.show{opacity:1}
+</style>
+</head>
+<body>
+<header>
+  <h1>🗄️ Schema Designer</h1>
+  <button class="btn primary" id="addTable">+ New table</button>
+  <button class="btn" id="showImp">Import SQL</button>
+  <button class="btn" id="showSql">Export SQL</button>
+  <button class="btn" id="clearAll">Clear all</button>
+  <span class="sp"></span>
+  <span class="hint">Drag from a column's ○ dot to another column to link them · click a line, then Delete</span>
+</header>
+<div id="viewport">
+  <div id="world">
+    <svg id="wires"></svg>
+    <div id="tables"></div>
+  </div>
+</div>
+<div id="zoom">
+  <button class="btn" id="zin">＋</button>
+  <button class="btn" id="zout">－</button>
+  <button class="btn" id="zfit">Fit</button>
+</div>
+<div id="sql">
+  <div class="bar"><b>SQL</b><button class="btn" id="copySql">Copy</button><button class="btn" id="closeSql">✕</button></div>
+  <pre id="sqlOut"></pre>
+</div>
+<div id="imp">
+  <div class="bar"><b>Import SQL schema</b><button class="btn" id="closeImp">✕</button></div>
+  <textarea id="impText" spellcheck="false" placeholder="Paste CREATE TABLE statements here (ALTER TABLE ... FOREIGN KEY also works), or choose a .sql file"></textarea>
+  <div class="bar2">
+    <label class="btn" style="cursor:pointer">Choose .sql file<input type="file" id="impFile" accept=".sql,.txt,text/plain" hidden></label>
+    <span class="sp"></span>
+    <button class="btn" id="impAdd">Add to diagram</button>
+    <button class="btn primary" id="impReplace">Replace diagram</button>
+  </div>
+  <div id="impMsg" class="hint"></div>
+</div>
+<div id="toast"></div>
+
+<script>
+(function(){
+  const W = 340, HEAD = 36, ROW = 30;
+  const COLORS = ['#7fb2ff','#7de3c0','#ffd479','#ff9fb0','#c4a6ff','#8fe0f0','#ffb27a','#b6e57a'];
+  const TYPES = ['INT','BIGINT','SERIAL','VARCHAR(255)','TEXT','BOOLEAN','DATE','TIMESTAMP','DECIMAL(10,2)','FLOAT','UUID','JSON'];
+  const KEY = 'schema-designer-v1';
+  const uid = () => Math.random().toString(36).slice(2,9);
+  const $ = s => document.querySelector(s);
+
+  let S = load() || sample();
+  let view = S.view || {x:60,y:40,z:1};
+  let selRel = null;
+
+  function sample(){
+    const u = uid(), p = uid(), uc = uid(), pc = uid(), pu = uid();
+    return {
+      tables:[
+        {id:u,name:'users',x:80,y:80,color:COLORS[0],cols:[
+          {id:uc,name:'id',type:'SERIAL',pk:1,nn:1,uq:0},
+          {id:uid(),name:'email',type:'VARCHAR(255)',pk:0,nn:1,uq:1},
+          {id:uid(),name:'created_at',type:'TIMESTAMP',pk:0,nn:0,uq:0}]},
+        {id:p,name:'posts',x:560,y:120,color:COLORS[1],cols:[
+          {id:pc,name:'id',type:'SERIAL',pk:1,nn:1,uq:0},
+          {id:pu,name:'user_id',type:'INT',pk:0,nn:1,uq:0},
+          {id:uid(),name:'title',type:'VARCHAR(255)',pk:0,nn:1,uq:0},
+          {id:uid(),name:'body',type:'TEXT',pk:0,nn:0,uq:0}]}
+      ],
+      rels:[{id:uid(),from:{t:p,c:pu},to:{t:u,c:uc}}]
+    };
+  }
+  function load(){ try{ const d = JSON.parse(localStorage.getItem(KEY)); return d && d.tables ? d : null }catch(e){ return null } }
+  let saveT;
+  function save(){ clearTimeout(saveT); saveT = setTimeout(()=>{ try{ S.view = view; localStorage.setItem(KEY, JSON.stringify(S)) }catch(e){} }, 200); }
+  function toast(m){ const t=$('#toast'); t.textContent=m; t.classList.add('show'); setTimeout(()=>t.classList.remove('show'),1600); }
+
+  const tbl = id => S.tables.find(t=>t.id===id);
+  const colIdx = (t,cid) => t.cols.findIndex(c=>c.id===cid);
+
+  /* ---------- rendering tables ---------- */
+  const tablesEl = $('#tables'), wires = $('#wires'), vp = $('#viewport'), world = $('#world');
+
+  function applyView(){ world.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.z})`; }
+
+  function renderTables(){
+    tablesEl.innerHTML = '';
+    S.tables.forEach(t=>{
+      const el = document.createElement('div');
+      el.className = 'table'; el.dataset.t = t.id;
+      el.style.left = t.x+'px'; el.style.top = t.y+'px';
+      const head = document.createElement('div');
+      head.className = 'thead'; head.style.background = t.color;
+      head.innerHTML = '<input spellcheck="false"><button class="x" title="Delete table">×</button>';
+      const ni = head.querySelector('input'); ni.value = t.name;
+      ni.addEventListener('input',()=>{ t.name = ni.value; save(); });
+      ni.addEventListener('pointerdown',e=>e.stopPropagation());
+      head.querySelector('.x').addEventListener('pointerdown',e=>e.stopPropagation());
+      head.querySelector('.x').addEventListener('click',()=>{
+        if(!confirm(`Delete table "${t.name}"?`)) return;
+        S.tables = S.tables.filter(x=>x!==t);
+        S.rels = S.rels.filter(r=>r.from.t!==t.id && r.to.t!==t.id);
+        renderAll(); save();
+      });
+      head.addEventListener('pointerdown',e=>startDragTable(e,t,el));
+      el.appendChild(head);
+
+      t.cols.forEach(c=>{
+        const row = document.createElement('div');
+        row.className = 'row'; row.dataset.t = t.id; row.dataset.c = c.id;
+        const types = TYPES.includes(c.type) ? TYPES : [c.type].concat(TYPES);
+        row.innerHTML = `<span class="dot l"></span><input class="cn" spellcheck="false" placeholder="column">
+          <select>${types.map(x=>`<option${x===c.type?' selected':''}>${x}</option>`).join('')}</select>
+          <button class="tag pk" title="Primary key">PK</button>
+          <button class="tag nn" title="Not null">NN</button>
+          <button class="tag uq" title="Unique">UQ</button>
+          <button class="rx" title="Delete column">×</button><span class="dot r"></span>`;
+        const inp = row.querySelector('.cn'); inp.value = c.name;
+        inp.addEventListener('input',()=>{ c.name = inp.value; save(); });
+        row.querySelector('select').addEventListener('change',e=>{ c.type = e.target.value; save(); });
+        [['pk'],['nn'],['uq']].forEach(([k])=>{
+          const b = row.querySelector('.tag.'+k);
+          if(c[k]) b.classList.add('on');
+          b.addEventListener('click',()=>{ c[k] = c[k]?0:1; if(k==='pk' && c.pk) c.nn = 1; b.classList.toggle('on',!!c[k]); if(k==='pk') row.querySelector('.tag.nn').classList.toggle('on',!!c.nn); save(); });
+        });
+        row.querySelector('.rx').addEventListener('click',()=>{
+          t.cols = t.cols.filter(x=>x!==c);
+          S.rels = S.rels.filter(r=>r.from.c!==c.id && r.to.c!==c.id);
+          renderAll(); save();
+        });
+        row.querySelectorAll('.dot').forEach(d=>d.addEventListener('pointerdown',e=>startConnect(e,t,c)));
+        el.appendChild(row);
+      });
+
+      const add = document.createElement('div');
+      add.className = 'addcol'; add.textContent = '+ Add column';
+      add.addEventListener('click',()=>{
+        t.cols.push({id:uid(),name:'column_'+(t.cols.length+1),type:'INT',pk:0,nn:0,uq:0});
+        renderAll(); save();
+        const rows = tablesEl.querySelectorAll(`.table[data-t="${t.id}"] .row .cn`);
+        const last = rows[rows.length-1]; if(last){ last.focus(); last.select(); }
+      });
+      el.appendChild(add);
+      tablesEl.appendChild(el);
+    });
+  }
+
+  /* ---------- wires ---------- */
+  function anchor(t, c, side){
+    const i = colIdx(t,c);
+    return {x: t.x + (side==='r'?W:0), y: t.y + HEAD + i*ROW + ROW/2};
+  }
+  function route(r){
+    const a = tbl(r.from.t), b = tbl(r.to.t); if(!a||!b) return null;
+    let sa, sb;
+    if(a.x + W + 30 <= b.x){ sa='r'; sb='l'; }
+    else if(b.x + W + 30 <= a.x){ sa='l'; sb='r'; }
+    else { sa='r'; sb='r'; }
+    const p = anchor(a,r.from.c,sa), q = anchor(b,r.to.c,sb);
+    const dir = s => s==='r'?1:-1;
+    const k = (sa===sb) ? 70 : Math.max(40, Math.abs(q.x-p.x)/2);
+    const c1 = {x:p.x+dir(sa)*k, y:p.y}, c2 = {x:q.x+dir(sb)*k, y:q.y};
+    return {p,q,c1,c2,sa,sb,d:`M${p.x},${p.y} C${c1.x},${c1.y} ${c2.x},${c2.y} ${q.x},${q.y}`};
+  }
+  function bez(r,t){ const u=1-t; return {
+    x:u*u*u*r.p.x+3*u*u*t*r.c1.x+3*u*t*t*r.c2.x+t*t*t*r.q.x,
+    y:u*u*u*r.p.y+3*u*u*t*r.c1.y+3*u*t*t*r.c2.y+t*t*t*r.q.y}; }
+
+  function drawWires(){
+    let h = '';
+    S.rels.forEach(r=>{
+      const g = route(r); if(!g) return;
+      const sel = r.id===selRel;
+      const m = bez(g,.5);
+      const n1 = {x:g.p.x+(g.sa==='r'?14:-14), y:g.p.y-8};
+      const n2 = {x:g.q.x+(g.sb==='r'?14:-14), y:g.q.y-8};
+      h += `<g class="${sel?'sel':''}" data-r="${r.id}"><path class="hit" d="${g.d}"/><path class="vis" d="${g.d}"/>
+        <text x="${n1.x}" y="${n1.y}" text-anchor="middle">N</text>
+        <text x="${n2.x}" y="${n2.y}" text-anchor="middle">1</text>`;
+      if(sel) h += `<g class="del" data-del="${r.id}"><circle cx="${m.x}" cy="${m.y}" r="10"/><text x="${m.x}" y="${m.y+4.5}" text-anchor="middle">×</text></g>`;
+      h += '</g>';
+    });
+    wires.innerHTML = h;
+  }
+  wires.addEventListener('pointerdown',e=>{
+    const d = e.target.closest('[data-del]');
+    if(d){ e.stopPropagation(); removeRel(d.dataset.del); return; }
+  });
+  vp.addEventListener('pointerdown',e=>{
+    const g = e.target.closest && e.target.closest('#wires g[data-r]');
+    if(g && !e.target.closest('[data-del]')){ selRel = g.dataset.r; drawWires(); e.stopPropagation(); return; }
+  }, true);
+  function removeRel(id){ S.rels = S.rels.filter(r=>r.id!==id); selRel=null; drawWires(); save(); }
+  document.addEventListener('keydown',e=>{
+    if((e.key==='Delete'||e.key==='Backspace') && selRel && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)){ e.preventDefault(); removeRel(selRel); }
+    if(e.key==='Escape'){ selRel=null; drawWires(); }
+  });
+
+  function renderAll(){ renderTables(); drawWires(); }
+
+  /* ---------- pointer -> world coords ---------- */
+  function toWorld(e){ const r = vp.getBoundingClientRect(); return {x:(e.clientX-r.left-view.x)/view.z, y:(e.clientY-r.top-view.y)/view.z}; }
+
+  /* ---------- drag table ---------- */
+  function startDragTable(e,t,el){
+    if(e.button!==0) return; e.stopPropagation();
+    const w0 = toWorld(e), ox = t.x, oy = t.y;
+    el.classList.add('dragging');
+    const mv = ev=>{ const w = toWorld(ev); t.x = Math.round(ox + w.x - w0.x); t.y = Math.round(oy + w.y - w0.y); el.style.left=t.x+'px'; el.style.top=t.y+'px'; drawWires(); };
+    const up = ()=>{ el.classList.remove('dragging'); window.removeEventListener('pointermove',mv); window.removeEventListener('pointerup',up); save(); };
+    window.addEventListener('pointermove',mv); window.addEventListener('pointerup',up);
+  }
+
+  /* ---------- connect ---------- */
+  function startConnect(e,t,c){
+    if(e.button!==0) return; e.stopPropagation(); e.preventDefault();
+    const side = e.target.classList.contains('l') ? 'l' : 'r';
+    const p = anchor(t,c.id,side);
+    const path = document.createElementNS('http://www.w3.org/2000/svg','path');
+    path.setAttribute('class','temp'); wires.appendChild(path);
+    let hover = null;
+    const mv = ev=>{
+      const w = toWorld(ev);
+      path.setAttribute('d',`M${p.x},${p.y} L${w.x},${w.y}`);
+      const row = document.elementFromPoint(ev.clientX,ev.clientY)?.closest('.row');
+      if(hover && hover!==row) hover.classList.remove('target');
+      hover = row && !(row.dataset.c===c.id) ? row : null;
+      if(hover) hover.classList.add('target');
+    };
+    const up = ev=>{
+      window.removeEventListener('pointermove',mv); window.removeEventListener('pointerup',up);
+      path.remove();
+      const row = document.elementFromPoint(ev.clientX,ev.clientY)?.closest('.row');
+      if(hover) hover.classList.remove('target');
+      if(row && row.dataset.c!==c.id){
+        const exists = S.rels.some(r=>r.from.c===c.id && r.to.c===row.dataset.c);
+        if(exists) toast('Already connected');
+        else { S.rels.push({id:uid(),from:{t:t.id,c:c.id},to:{t:row.dataset.t,c:row.dataset.c}}); toast('Linked  (N → 1)'); save(); }
+        drawWires();
+      }
+    };
+    window.addEventListener('pointermove',mv); window.addEventListener('pointerup',up);
+  }
+
+  /* ---------- pan & zoom ---------- */
+  vp.addEventListener('pointerdown',e=>{
+    if(e.target!==vp && e.target!==world && e.target!==tablesEl && !(e.target.id==='wires')) return;
+    if(e.button!==0) return;
+    selRel = null; drawWires();
+    document.activeElement && document.activeElement.blur && document.activeElement.blur();
+    const sx=e.clientX, sy=e.clientY, ox=view.x, oy=view.y;
+    vp.classList.add('panning');
+    const mv=ev=>{ view.x=ox+ev.clientX-sx; view.y=oy+ev.clientY-sy; applyView(); };
+    const up=()=>{ vp.classList.remove('panning'); window.removeEventListener('pointermove',mv); window.removeEventListener('pointerup',up); save(); };
+    window.addEventListener('pointermove',mv); window.addEventListener('pointerup',up);
+  });
+  function zoomAt(cx,cy,f){
+    const nz = Math.min(2,Math.max(.3,view.z*f)); f = nz/view.z;
+    view.x = cx-(cx-view.x)*f; view.y = cy-(cy-view.y)*f; view.z = nz; applyView(); save();
+  }
+  vp.addEventListener('wheel',e=>{ e.preventDefault(); const r=vp.getBoundingClientRect(); zoomAt(e.clientX-r.left,e.clientY-r.top,e.deltaY<0?1.1:1/1.1); },{passive:false});
+  $('#zin').onclick = ()=>{ const r=vp.getBoundingClientRect(); zoomAt(r.width/2,r.height/2,1.2); };
+  $('#zout').onclick = ()=>{ const r=vp.getBoundingClientRect(); zoomAt(r.width/2,r.height/2,1/1.2); };
+  $('#zfit').onclick = ()=>{
+    if(!S.tables.length){ view={x:60,y:40,z:1}; applyView(); return; }
+    const r=vp.getBoundingClientRect();
+    const x0=Math.min(...S.tables.map(t=>t.x)), y0=Math.min(...S.tables.map(t=>t.y));
+    const x1=Math.max(...S.tables.map(t=>t.x+W)), y1=Math.max(...S.tables.map(t=>t.y+HEAD+(t.cols.length+1)*ROW));
+    const z=Math.min(1.2,Math.max(.3,Math.min((r.width-80)/(x1-x0),(r.height-80)/(y1-y0))));
+    view={z,x:(r.width-(x1-x0)*z)/2-x0*z,y:(r.height-(y1-y0)*z)/2-y0*z}; applyView(); save();
+  };
+
+  /* ---------- toolbar ---------- */
+  $('#addTable').onclick = ()=>{
+    const r = vp.getBoundingClientRect();
+    const x = Math.round((r.width/2-view.x)/view.z-W/2 + (S.tables.length%5)*24);
+    const y = Math.round((r.height/3-view.y)/view.z + (S.tables.length%5)*24);
+    const t = {id:uid(),name:'table_'+(S.tables.length+1),x,y,color:COLORS[S.tables.length%COLORS.length],
+      cols:[{id:uid(),name:'id',type:'SERIAL',pk:1,nn:1,uq:0}]};
+    S.tables.push(t); renderAll(); save();
+    const inp = tablesEl.querySelector(`.table[data-t="${t.id}"] .thead input`); inp.focus(); inp.select();
+  };
+  $('#clearAll').onclick = ()=>{ if(!confirm('Remove every table and relationship?')) return; S.tables=[]; S.rels=[]; selRel=null; renderAll(); save(); };
+
+  /* ---------- SQL export ---------- */
+  const ident = s => /^[a-z_][a-z0-9_]*$/i.test(s) ? s : '"'+String(s).replace(/"/g,'""')+'"';
+  function buildSql(){
+    if(!S.tables.length) return '-- Nothing to export yet. Create a table first.';
+    return S.tables.map(t=>{
+      const pks = t.cols.filter(c=>c.pk);
+      const lines = t.cols.map(c=>{
+        let l = '  '+ident(c.name)+' '+c.type;
+        if(pks.length===1 && c.pk) l += ' PRIMARY KEY';
+        else if(c.nn && !c.pk) l += ' NOT NULL';
+        if(c.uq && !c.pk) l += ' UNIQUE';
+        return l;
+      });
+      if(pks.length>1) lines.push('  PRIMARY KEY ('+pks.map(c=>ident(c.name)).join(', ')+')');
+      S.rels.filter(r=>r.from.t===t.id).forEach(r=>{
+        const fc = t.cols.find(c=>c.id===r.from.c), tt = tbl(r.to.t), tc = tt && tt.cols.find(c=>c.id===r.to.c);
+        if(fc && tt && tc) lines.push(`  FOREIGN KEY (${ident(fc.name)}) REFERENCES ${ident(tt.name)}(${ident(tc.name)})`);
+      });
+      return `CREATE TABLE ${ident(t.name)} (\n${lines.join(',\n')}\n);`;
+    }).join('\n\n');
+  }
+  $('#showSql').onclick = ()=>{ $('#sqlOut').textContent = buildSql(); $('#sql').classList.add('open'); };
+  $('#closeSql').onclick = ()=>$('#sql').classList.remove('open');
+  $('#copySql').onclick = async ()=>{
+    try{ await navigator.clipboard.writeText($('#sqlOut').textContent); toast('SQL copied'); }
+    catch(e){ const r=document.createRange(); r.selectNodeContents($('#sqlOut')); const s=getSelection(); s.removeAllRanges(); s.addRange(r); toast('Press Ctrl/Cmd+C to copy'); }
+  };
+
+  /* ---------- SQL import ---------- */
+  const KW = /^(NOT|NULL|PRIMARY|UNIQUE|REFERENCES|DEFAULT|CHECK|CONSTRAINT|AUTO_INCREMENT|AUTOINCREMENT|GENERATED|COLLATE|COMMENT|IDENTITY)$/i;
+  const unq = x => x==null ? x : x.replace(/^["`\[]|["`\]]$/g,'');
+  const lastId = x => unq(x.split('.').pop());
+  function splitTop(body){
+    const out=[]; let d=0, cur='', q=null;
+    for(const ch of body){
+      if(q){ cur+=ch; if(ch===q) q=null; continue; }
+      if(ch==='"'||ch==="'"||ch==='`'){ q=ch; cur+=ch; continue; }
+      if(ch==='(') d++; if(ch===')') d--;
+      if(ch===','&&d===0){ out.push(cur); cur=''; } else cur+=ch;
+    }
+    if(cur.trim()) out.push(cur); return out.map(x=>x.trim()).filter(Boolean);
+  }
+  const idList = x => x.split(',').map(a=>unq(a.trim()));
+  function parseSql(sql){
+    sql = sql.replace(/\/\*[\s\S]*?\*\//g,'').replace(/--[^\n]*/g,'');
+    const tables=[], fks=[];
+    const id = '((?:"[^"]+"|`[^`]+`|\\[[^\\]]+\\]|[\\w$]+)(?:\\.(?:"[^"]+"|`[^`]+`|[\\w$]+))?)';
+    const re = new RegExp('CREATE\\s+(?:TEMP(?:ORARY)?\\s+)?TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?'+id+'\\s*\\(','gi');
+    let m;
+    while((m=re.exec(sql))){
+      let i = re.lastIndex, d=1, q=null;
+      for(; i<sql.length && d>0; i++){
+        const ch=sql[i];
+        if(q){ if(ch===q) q=null; continue; }
+        if(ch==='"'||ch==="'"||ch==='`'){ q=ch; continue; }
+        if(ch==='(') d++; else if(ch===')') d--;
+      }
+      const body = sql.slice(re.lastIndex, i-1); re.lastIndex = i;
+      const t = {name:lastId(m[1]), cols:[], pk:[], uq:[]};
+      splitTop(body).forEach(part=>{
+        let p = part.replace(/^CONSTRAINT\s+\S+\s+/i,'');
+        let r;
+        if((r=/^PRIMARY\s+KEY\s*\(([^)]*)\)/i.exec(p))){ t.pk.push(...idList(r[1])); return; }
+        if((r=/^UNIQUE(?:\s+(?:KEY|INDEX))?\s*(?:\S+\s*)?\(([^)]*)\)/i.exec(p))){ if(!/,/.test(r[1])) t.uq.push(...idList(r[1])); return; }
+        if((r=/^FOREIGN\s+KEY\s*\(([^)]*)\)\s*REFERENCES\s+(\S+?)\s*(?:\(([^)]*)\))?(?=\s|$|,)/i.exec(p))){ fks.push({t:t.name,c:idList(r[1])[0],rt:lastId(r[2]),rc:r[3]?idList(r[3])[0]:null}); return; }
+        if(/^(KEY|INDEX|CHECK|FULLTEXT|EXCLUDE)\b/i.test(p)) return;
+        const toks = p.match(/"[^"]*"|`[^`]*`|\[[^\]]*\]|[\w$]+(?:\s*\([^)]*\))?|\([^)]*\)|\S/g) || [];
+        if(!toks.length) return;
+        const col = {name:unq(toks[0]), pk:0, nn:0, uq:0};
+        let k=1; const ty=[];
+        while(k<toks.length && !KW.test(toks[k].replace(/\(.*/,''))){ ty.push(toks[k]); k++; }
+        col.type = (ty.join(' ').replace(/\s+\(/g,'(').replace(/,\s*/g,',').toUpperCase()) || 'TEXT';
+        const rest = toks.slice(k).join(' ');
+        if(/PRIMARY\s+KEY/i.test(rest)) col.pk=1, col.nn=1;
+        if(/NOT\s+NULL/i.test(rest)) col.nn=1;
+        if(/\bUNIQUE\b/i.test(rest)) col.uq=1;
+        if((r=/REFERENCES\s+(\S+?)\s*(?:\(([^)]*)\))?(?=\s|$)/i.exec(rest))) fks.push({t:t.name,c:col.name,rt:lastId(r[1]),rc:r[2]?idList(r[2])[0]:null});
+        t.cols.push(col);
+      });
+      t.cols.forEach(c=>{ if(t.pk.includes(c.name)) c.pk=1, c.nn=1; if(t.uq.includes(c.name)) c.uq=1; });
+      tables.push(t);
+    }
+    const ar = new RegExp('ALTER\\s+TABLE\\s+(?:ONLY\\s+)?'+id+'\\s+ADD\\s+(?:CONSTRAINT\\s+\\S+\\s+)?FOREIGN\\s+KEY\\s*\\(([^)]*)\\)\\s*REFERENCES\\s+(\\S+?)\\s*(?:\\(([^)]*)\\))?(?=\\s|;|$)','gi');
+    while((m=ar.exec(sql))) fks.push({t:lastId(m[1]),c:idList(m[2])[0],rt:lastId(m[3]),rc:m[4]?idList(m[4])[0]:null});
+    return {tables,fks};
+  }
+  function doImport(replace){
+    const msg = $('#impMsg'); msg.className='hint';
+    const {tables,fks} = parseSql($('#impText').value);
+    if(!tables.length){ msg.className='hint err'; msg.textContent='No CREATE TABLE statements found.'; return; }
+    const base = replace ? {tables:[],rels:[]} : S;
+    if(replace){ S.tables=[]; S.rels=[]; }
+    const byName = {}; S.tables.forEach(t=>byName[t.name.toLowerCase()]=t);
+    const start = S.tables.length, cols = Math.ceil(Math.sqrt(tables.length));
+    const COLW = W+90; let rowY = [];
+    tables.forEach((t,i)=>{
+      const cx = i%cols, ry = Math.floor(i/cols);
+      const nt = {id:uid(), name:t.name, x:60+cx*COLW + (replace?0:0), y:0, color:COLORS[(start+i)%COLORS.length],
+        cols:t.cols.map(c=>({id:uid(),name:c.name,type:c.type,pk:c.pk,nn:c.nn,uq:c.uq}))};
+      nt.y = 40 + (rowY[ry-1]||0); // stack by previous row height
+      rowY[ry] = Math.max(rowY[ry]||0, (rowY[ry-1]||0) + HEAD+(nt.cols.length+1)*ROW+50);
+      if(!replace){ nt.x += 0; nt.y += Math.max(0,...S.tables.map(x=>x.y+HEAD+(x.cols.length+1)*ROW))+40-(40); }
+      S.tables.push(nt); byName[nt.name.toLowerCase()] = nt;
+    });
+    let n=0;
+    fks.forEach(f=>{
+      const a = byName[f.t.toLowerCase()], b = byName[f.rt.toLowerCase()]; if(!a||!b) return;
+      const ac = a.cols.find(c=>c.name.toLowerCase()===f.c.toLowerCase());
+      const bc = f.rc ? b.cols.find(c=>c.name.toLowerCase()===f.rc.toLowerCase()) : b.cols.find(c=>c.pk);
+      if(!ac||!bc) return;
+      if(S.rels.some(r=>r.from.c===ac.id&&r.to.c===bc.id)) return;
+      S.rels.push({id:uid(),from:{t:a.id,c:ac.id},to:{t:b.id,c:bc.id}}); n++;
+    });
+    selRel=null; renderAll(); save();
+    $('#imp').classList.remove('open');
+    $('#zfit').click();
+    toast(`Imported ${tables.length} table${tables.length>1?'s':''}, ${n} relationship${n===1?'':'s'}`);
+  }
+  $('#showImp').onclick = ()=>{ $('#impMsg').textContent=''; $('#imp').classList.add('open'); $('#impText').focus(); };
+  $('#closeImp').onclick = ()=>$('#imp').classList.remove('open');
+  $('#impReplace').onclick = ()=>{ if(S.tables.length && !confirm('Replace your current diagram?')) return; doImport(true); };
+  $('#impAdd').onclick = ()=>doImport(false);
+  $('#impFile').addEventListener('change',e=>{
+    const f = e.target.files[0]; if(!f) return;
+    const r = new FileReader(); r.onload = ()=>{ $('#impText').value = r.result; }; r.readAsText(f); e.target.value='';
+  });
+
+  applyView(); renderAll();
+})();
+</script>
+</body>
+</html>
