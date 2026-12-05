@@ -14,7 +14,10 @@ Everything lives in a single file: [`index.html`](index.html). No build step, no
 - **Two-way hover**: hover a column, table or relationship line and the matching SQL lights up (and the other way round)
 - **Explainer tooltips**: hover a column, PK/NN/UQ badge, table or line to see its SQL and a plain-English explanation
 - **JOIN examples**: click a relationship line to see the `SELECT … JOIN …` query that follows it
-- **Export SQL**: turns your diagram into `CREATE TABLE` statements with foreign keys
+- **Table data**: click ▦ on a table to open, edit and add rows (foreign-key cells are dropdowns that link to the row they point to)
+- **Sample data**: one click fills every table with realistic rows, parents first so foreign keys match
+- **JOIN results**: click a relationship line to see the actual joined rows, and which rows a JOIN drops
+- **Export SQL** (includes `INSERT` statements for your data): turns your diagram into `CREATE TABLE` statements with foreign keys
 - **Pan / zoom / fit**, drag tables around, autosaves to your browser (localStorage)
 
 ## Run it

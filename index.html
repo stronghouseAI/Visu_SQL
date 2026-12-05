@@ -26,6 +26,8 @@
   #wires .temp{stroke:var(--accent);stroke-width:2;stroke-dasharray:6 4;fill:none}
 
   header{position:absolute;left:0;right:0;top:0;height:48px;display:flex;align-items:center;gap:8px;padding:0 14px;background:var(--panel);border-bottom:1px solid var(--line);z-index:10}
+  header .btn,header h1{white-space:nowrap}
+  header .hint{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
   header h1{font-size:15px;margin:0 12px 0 0;font-weight:700;letter-spacing:.2px}
   header .sp{flex:1}
   button.btn{background:#222a40;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 12px;font:inherit;cursor:pointer}
@@ -103,6 +105,33 @@
   .row.hl{background:#2a3d73!important}
   .table.hl{outline:2px solid var(--accent)}
   #wires g.hov path.vis{stroke:#9fb3ff;stroke-width:3.5}
+  body.dataopen #viewport{bottom:46%}
+  body.dataopen #zoom{bottom:calc(46% + 14px)}
+  #data{position:absolute;left:0;right:0;bottom:0;height:46%;display:none;flex-direction:column;background:var(--panel);border-top:1px solid var(--line);z-index:12}
+  body.codeopen #data{right:380px}
+  body.dataopen #data{display:flex}
+  #data .dh{display:flex;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line)}
+  #data .dh b{font-size:14px}#data .sp{flex:1}
+  #data .dbody{display:flex;flex:1;min-height:0}
+  #grid{flex:1;overflow:auto;padding:8px 12px}
+  #ins{width:340px;overflow:auto;padding:8px 12px;border-left:1px solid var(--line)}
+  #ins .jh{font-weight:700}
+  #grid table{border-collapse:collapse;width:100%}
+  #grid th{text-align:left;font-weight:600;padding:4px 8px;border-bottom:1px solid var(--line);white-space:nowrap;position:sticky;top:0;background:var(--panel)}
+  #grid th small{display:block;color:var(--mute);font-weight:400;font-size:10.5px}
+  #grid td{padding:2px 4px;border-bottom:1px solid #1f2740;white-space:nowrap}
+  #grid input,#grid select{background:transparent;color:var(--text);border:1px solid transparent;border-radius:4px;font:inherit;height:24px;padding:0 4px;min-width:90px;outline:0}
+  #grid input:hover,#grid select:hover{border-color:var(--line)}
+  #grid input:focus,#grid select:focus{border-color:var(--accent);background:#0f1420}
+  #grid select option{background:#161c2b}
+  #grid .go{background:none;border:0;color:#9fb3ff;cursor:pointer;font:inherit;font-size:11.5px;padding:0 4px}
+  #grid .go:hover{text-decoration:underline}#grid .go.bad{color:var(--danger)}
+  #grid .rdel{background:none;border:0;color:var(--mute);cursor:pointer;font-size:15px}#grid .rdel:hover{color:var(--danger)}
+  #grid tr.flash td{animation:fl 1.4s}
+  @keyframes fl{0%,60%{background:#3a4f8f}100%{background:transparent}}
+  #joinBox table{border-collapse:collapse;margin-top:8px;font-size:11.5px}
+  #joinBox th,#joinBox td{padding:2px 8px;border:1px solid var(--line);text-align:left;white-space:nowrap}
+  #joinBox th{color:var(--mute);font-weight:600}#joinBox .k{color:#9fb3ff;font-weight:700}
   #toast{position:absolute;left:50%;top:60px;transform:translateX(-50%);background:#222a40;border:1px solid var(--line);padding:6px 12px;border-radius:8px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:30}
   #toast.show{opacity:1}
 </style>
@@ -111,6 +140,7 @@
 <header>
   <h1>🗄️ Schema Designer</h1>
   <button class="btn primary" id="addTable">+ New table</button>
+  <button class="btn" id="fillAll">Sample data</button>
   <button class="btn" id="toggleCode">SQL panel</button>
   <button class="btn" id="showImp">Import SQL</button>
   <button class="btn" id="showSql">Export SQL</button>
@@ -133,6 +163,11 @@
   <div class="bar"><b>Live SQL</b><button class="btn" id="copyCode">Copy</button></div>
   <div id="codeBody"></div>
   <div id="joinBox"></div>
+</div>
+<div id="data">
+  <div class="dh"><b id="dtitle"></b><span class="sp"></span>
+    <button class="btn" id="dAdd">+ Row</button><button class="btn" id="dGen">+ 3 sample rows</button><button class="btn" id="dClose">✕</button></div>
+  <div class="dbody"><div id="grid"></div><div id="ins"><div class="jh">INSERT SQL</div><pre class="code" id="insSql"></pre></div></div>
 </div>
 <div id="tip"></div>
 <div id="sql">
@@ -161,7 +196,8 @@
   const uid = () => Math.random().toString(36).slice(2,9);
   const $ = s => document.querySelector(s);
 
-  let S = load() || sample();
+  let fresh=false; let S = load() || (fresh=true, sample()); S.data = S.data || {};
+  let dataT = null;
   let view = S.view || {x:60,y:40,z:1};
   let selRel = null, lastSel = null;
 
@@ -184,7 +220,8 @@
   }
   function load(){ try{ const d = JSON.parse(localStorage.getItem(KEY)); return d && d.tables ? d : null }catch(e){ return null } }
   let saveT;
-  function save(){ renderCode(); clearTimeout(saveT); saveT = setTimeout(()=>{ try{ S.view = view; localStorage.setItem(KEY, JSON.stringify(S)) }catch(e){} }, 200); }
+  function save(){ renderCode(); persist(); if(dataT) renderData(); }
+  function persist(){ clearTimeout(saveT); saveT = setTimeout(()=>{ try{ S.view = view; localStorage.setItem(KEY, JSON.stringify(S)) }catch(e){} }, 200); }
   function toast(m){ const t=$('#toast'); t.textContent=m; t.classList.add('show'); setTimeout(()=>t.classList.remove('show'),1600); }
 
   const tbl = id => S.tables.find(t=>t.id===id);
@@ -203,14 +240,16 @@
       el.style.left = t.x+'px'; el.style.top = t.y+'px';
       const head = document.createElement('div');
       head.className = 'thead'; head.style.background = t.color;
-      head.innerHTML = '<input spellcheck="false"><button class="x" title="Delete table">×</button>';
+      head.innerHTML = '<input spellcheck="false"><button class="x dt" title="Open this table\'s data">▦</button><button class="x del" title="Delete table">×</button>';
+      head.querySelector('.dt').addEventListener('pointerdown',e=>e.stopPropagation());
+      head.querySelector('.dt').addEventListener('click',()=>openData(t.id));
       const ni = head.querySelector('input'); ni.value = t.name;
       ni.addEventListener('input',()=>{ t.name = ni.value; save(); });
       ni.addEventListener('pointerdown',e=>e.stopPropagation());
-      head.querySelector('.x').addEventListener('pointerdown',e=>e.stopPropagation());
-      head.querySelector('.x').addEventListener('click',()=>{
+      head.querySelector('.del').addEventListener('pointerdown',e=>e.stopPropagation());
+      head.querySelector('.del').addEventListener('click',()=>{
         if(!confirm(`Delete table "${t.name}"?`)) return;
-        S.tables = S.tables.filter(x=>x!==t);
+        S.tables = S.tables.filter(x=>x!==t); delete S.data[t.id]; if(dataT===t.id) closeData();
         S.rels = S.rels.filter(r=>r.from.t!==t.id && r.to.t!==t.id);
         renderAll(); save();
       });
@@ -393,11 +432,11 @@
     S.tables.push(t); renderAll(); save();
     const inp = tablesEl.querySelector(`.table[data-t="${t.id}"] .thead input`); inp.focus(); inp.select();
   };
-  $('#clearAll').onclick = ()=>{ if(!confirm('Remove every table and relationship?')) return; S.tables=[]; S.rels=[]; selRel=null; renderAll(); save(); };
+  $('#clearAll').onclick = ()=>{ if(!confirm('Remove every table and relationship?')) return; S.tables=[]; S.rels=[]; S.data={}; closeData(); selRel=null; renderAll(); save(); };
 
   /* ---------- SQL export ---------- */
   const ident = s => /^[a-z_][a-z0-9_]*$/i.test(s) ? s : '"'+String(s).replace(/"/g,'""')+'"';
-  function buildSql(){
+  function buildSchemaSql(){
     if(!S.tables.length) return '-- Nothing to export yet. Create a table first.';
     return S.tables.map(t=>{
       const pks = t.cols.filter(c=>c.pk);
@@ -486,7 +525,7 @@
     const {tables,fks} = parseSql($('#impText').value);
     if(!tables.length){ msg.className='hint err'; msg.textContent='No CREATE TABLE statements found.'; return; }
     const base = replace ? {tables:[],rels:[]} : S;
-    if(replace){ S.tables=[]; S.rels=[]; }
+    if(replace){ S.tables=[]; S.rels=[]; S.data={}; closeData(); }
     const byName = {}; S.tables.forEach(t=>byName[t.name.toLowerCase()]=t);
     const start = S.tables.length, cols = Math.ceil(Math.sqrt(tables.length));
     const COLW = W+90; let rowY = [];
@@ -525,7 +564,7 @@
   /* ---------- live SQL panel, hover tooltips ---------- */
   const esc = s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const sqlHl = s=>esc(s)
-    .replace(/\b(CREATE TABLE|PRIMARY KEY|FOREIGN KEY|REFERENCES|NOT NULL|UNIQUE|SELECT|FROM|JOIN|ON)\b/g,'<span class="kw">$1</span>')
+    .replace(/\b(INSERT INTO|VALUES|CREATE TABLE|PRIMARY KEY|FOREIGN KEY|REFERENCES|NOT NULL|UNIQUE|SELECT|FROM|JOIN|ON)\b/g,'<span class="kw">$1</span>')
     .replace(/\b(SERIAL|BIGINT|INT|VARCHAR|TEXT|BOOLEAN|TIMESTAMP|DATE|DECIMAL|FLOAT|UUID|JSON)\b/g,'<span class="ty">$1</span>');
   const TYPE_INFO = {SERIAL:'an auto-numbering whole number (1, 2, 3…)',INT:'a whole number',BIGINT:'a very large whole number',
     VARCHAR:'text up to a maximum length',TEXT:'text of any length',BOOLEAN:'true or false',DATE:'a calendar date',
@@ -570,7 +609,19 @@
     const box=$('#joinBox'), r=S.rels.find(x=>x.id===selRel), f=r&&fkInfo(r);
     if(!f){ box.innerHTML='<div class="jh">JOIN example</div><div class="hint">Click a relationship line to see the query that follows it.</div>'; return; }
     box.innerHTML = `<div class="jh">JOIN for ${esc(f.a.name)} → ${esc(f.b.name)}</div><pre class="code">${sqlHl(joinSql(r))}</pre>
-      <div class="hint">Reads: for each row in <b>${esc(f.a.name)}</b>, find the <b>${esc(f.b.name)}</b> row whose <b>${esc(f.tc.name)}</b> equals <b>${esc(f.a.name)}.${esc(f.fc.name)}</b>, and glue them together.</div>`;
+      <div class="hint">Reads: for each row in <b>${esc(f.a.name)}</b>, find the <b>${esc(f.b.name)}</b> row whose <b>${esc(f.tc.name)}</b> equals <b>${esc(f.a.name)}.${esc(f.fc.name)}</b>, and glue them together.</div>` + joinResult(f);
+  }
+  function joinResult(f){
+    const A=S.data[f.a.id]||[], B=S.data[f.b.id]||[];
+    if(!A.length) return '<div class="hint" style="margin-top:8px">No rows yet. Click “Sample data” to see this JOIN’s result.</div>';
+    const pairs=A.map(ra=>{ const v=ra[f.fc.id]; const rb=(v===''||v==null)?null:B.find(x=>String(x[f.tc.id])===String(v)); return rb?{ra,rb}:null; }).filter(Boolean);
+    const cols=[...f.a.cols.map(c=>({t:f.a,c})), ...f.b.cols.map(c=>({t:f.b,c}))];
+    const key=(t,c)=>(t===f.a&&c===f.fc)||(t===f.b&&c===f.tc);
+    const body=pairs.slice(0,6).map(p=>'<tr>'+cols.map(({t,c})=>{ const v=(t===f.a?p.ra:p.rb)[c.id]; return `<td${key(t,c)?' class="k"':''}>${esc(v==null?'':v)}</td>`; }).join('')+'</tr>').join('');
+    const dropped=A.length-pairs.length;
+    return `<div style="margin-top:8px;font-weight:600">Result: ${pairs.length} row${pairs.length===1?'':'s'}</div>
+      <table><tr>${cols.map(({t,c})=>`<th>${esc(t.name)}.${esc(c.name)}</th>`).join('')}</tr>${body}</table>`
+      + (dropped>0?`<div class="hint" style="margin-top:6px">${dropped} <b>${esc(f.a.name)}</b> row${dropped===1?'':'s'} had no match, so JOIN leaves ${dropped===1?'it':'them'} out.</div>`:'');
   }
 
   /* tooltip content */
@@ -677,11 +728,103 @@
   });
   codeBody.addEventListener('mouseleave',()=>{ hideTip(); clearHl(); });
 
+  /* ---------- table data ---------- */
+  const NAMES=['Ava','Ben','Cleo','Dan','Eli','Fay','Gus','Hana'];
+  const fkOfCol = c => { for(const r of S.rels){ if(r.from.c===c.id){ const f=fkInfo(r); if(f) return f; } } return null; };
+  const refVals = f => [...new Set((S.data[f.b.id]||[]).map(r=>r[f.tc.id]).filter(v=>v!==''&&v!=null))];
+  function genVal(t,c,i,rows){
+    const f=fkOfCol(c);
+    if(f){ const v=refVals(f); return v.length ? v[Math.floor(Math.random()*v.length)] : ''; }
+    const ty=c.type.toUpperCase().replace(/\(.*/,''), n=c.name.toLowerCase();
+    if(c.pk && /SERIAL|INT/.test(ty)) return String(rows.length ? Math.max(0,...rows.map(r=>+r[c.id]||0))+1 : 1);
+    if(ty==='BOOLEAN') return i%2?'true':'false';
+    if(/SERIAL|INT/.test(ty)) return String(1+Math.floor(Math.random()*50));
+    if(/DECIMAL|FLOAT|NUMERIC|REAL|DOUBLE/.test(ty)) return (Math.random()*100).toFixed(2);
+    if(ty==='DATE') return '2026-01-'+String(1+i%28).padStart(2,'0');
+    if(ty==='TIMESTAMP'||ty==='DATETIME') return `2026-01-${String(1+i%28).padStart(2,'0')} 10:${String(i%60).padStart(2,'0')}:00`;
+    if(ty==='UUID') return (self.crypto&&crypto.randomUUID)?crypto.randomUUID():'00000000-0000-4000-8000-'+String(1e11+i).slice(0,12);
+    if(ty==='JSON') return '{}';
+    if(n.includes('email')) return NAMES[i%NAMES.length].toLowerCase()+(i+1)+'@example.com';
+    if(n.includes('name')) return NAMES[i%NAMES.length];
+    if(n.includes('title')) return 'Sample title '+(i+1);
+    return c.name+'_'+(i+1);
+  }
+  function addRows(t,n){
+    const rows = S.data[t.id] = S.data[t.id] || [];
+    for(let k=0;k<n;k++){ const row={}; t.cols.forEach(c=>row[c.id]=genVal(t,c,rows.length,rows)); rows.push(row); }
+  }
+  function fillAll(quiet){
+    const order=[], seen=new Set();
+    const visit = t=>{ if(seen.has(t.id)) return; seen.add(t.id);
+      S.rels.filter(r=>r.from.t===t.id && r.to.t!==t.id).forEach(r=>{ const p=tbl(r.to.t); if(p) visit(p); }); order.push(t); };
+    S.tables.forEach(visit);
+    S.data={}; order.forEach(t=>addRows(t,4));
+    persist(); if(dataT) renderData(); updateJoin(); if(!quiet) toast('Added 4 sample rows to every table (parents first)');
+  }
+  const lit = (c,v)=>{ if(v===''||v==null) return 'NULL'; const ty=c.type.toUpperCase();
+    if(/^(SERIAL|INT|BIGINT|DECIMAL|FLOAT|NUMERIC)/.test(ty) && v.trim()!=='' && !isNaN(+v)) return String(+v);
+    if(ty==='BOOLEAN' && /^(true|false)$/i.test(v)) return v.toLowerCase();
+    return "'"+String(v).replace(/'/g,"''")+"'"; };
+  function insertSql(t){
+    const rows=S.data[t.id]||[]; if(!rows.length) return '';
+    return `INSERT INTO ${ident(t.name)} (${t.cols.map(c=>ident(c.name)).join(', ')})\nVALUES\n`+rows.map(r=>'  ('+t.cols.map(c=>lit(c,r[c.id])).join(', ')+')').join(',\n')+';';
+  }
+  function buildSql(){
+    let out = buildSchemaSql();
+    const ins = S.tables.map(insertSql).filter(Boolean);
+    return ins.length ? out+'\n\n'+ins.join('\n\n') : out;
+  }
+  const grid=$('#grid');
+  function updateInsert(){ const t=tbl(dataT); $('#insSql').innerHTML = t ? (sqlHl(insertSql(t)) || '<span style="color:var(--mute)">-- no rows yet</span>') : ''; }
+  function renderData(flashIdx){
+    const t=tbl(dataT); if(!t){ closeData(); return; }
+    $('#dtitle').innerHTML = `Data · <span style="color:${t.color}">${esc(t.name)}</span> <span style="color:var(--mute);font-weight:400">(${(S.data[t.id]||[]).length} rows)</span>`;
+    const rows=S.data[t.id]||[];
+    let h='<table><thead><tr>'+t.cols.map(c=>`<th>${c.pk?'🔑 ':''}${fkOfCol(c)?'🔗 ':''}${esc(c.name)}<small>${esc(c.type)}</small></th>`).join('')+'<th></th></tr></thead><tbody>';
+    rows.forEach((row,i)=>{
+      h+=`<tr data-i="${i}">`+t.cols.map(c=>{
+        const v=row[c.id]==null?'':String(row[c.id]), f=fkOfCol(c);
+        if(!f) return `<td><input data-c="${c.id}" value="${esc(v)}" spellcheck="false"></td>`;
+        const vals=refVals(f); if(v!==''&&!vals.includes(v)) vals.push(v);
+        const ref=(S.data[f.b.id]||[]).findIndex(x=>v!==''&&String(x[f.tc.id])===v);
+        let lab='';
+        if(v==='') lab='<span style="color:var(--mute);font-size:11.5px">NULL</span>';
+        else if(ref<0) lab=`<span class="go bad" title="Foreign key must match an existing ${esc(f.b.name)}.${esc(f.tc.name)}">⚠ no matching ${esc(f.b.name)} row</span>`;
+        else { const other=f.b.cols.find(x=>x.id!==f.tc.id && !x.pk) || f.b.cols[0]; const val=S.data[f.b.id][ref][other.id];
+          lab=`<button class="go" data-go="${f.b.id}" data-ri="${ref}" title="Open the ${esc(f.b.name)} row this points to">↳ ${esc(f.b.name)}: ${esc(val==null?'':val)}</button>`; }
+        return `<td><select data-c="${c.id}"><option value="">NULL</option>${vals.map(x=>`<option${x===v?' selected':''}>${esc(x)}</option>`).join('')}</select>${lab}</td>`;
+      }).join('')+'<td><button class="rdel" title="Delete row">×</button></td></tr>';
+    });
+    grid.innerHTML = h+'</tbody></table>' + (rows.length?'':'<div class="hint" style="padding:14px">No rows yet. Use “+ Row” or “+ 3 sample rows”.</div>');
+    updateInsert();
+    if(flashIdx!=null){ const tr=grid.querySelector(`tr[data-i="${flashIdx}"]`); if(tr){ tr.classList.add('flash'); tr.scrollIntoView({block:'nearest'}); } }
+  }
+  function openData(tid,flashIdx){ dataT=tid; document.body.classList.add('dataopen'); renderData(flashIdx); }
+  function closeData(){ dataT=null; document.body.classList.remove('dataopen'); }
+  grid.addEventListener('input',e=>{
+    const el=e.target, tr=el.closest('tr'); if(!tr||!el.dataset.c||el.tagName!=='INPUT') return;
+    S.data[dataT][+tr.dataset.i][el.dataset.c]=el.value; persist(); updateInsert(); updateJoin();
+  });
+  grid.addEventListener('change',e=>{
+    const el=e.target, tr=el.closest('tr'); if(!tr||el.tagName!=='SELECT') return;
+    S.data[dataT][+tr.dataset.i][el.dataset.c]=el.value; persist(); renderData(); updateJoin();
+  });
+  grid.addEventListener('click',e=>{
+    const del=e.target.closest('.rdel'), go=e.target.closest('[data-go]');
+    if(del){ S.data[dataT].splice(+del.closest('tr').dataset.i,1); persist(); renderData(); updateJoin(); }
+    else if(go) openData(go.dataset.go, +go.dataset.ri);
+  });
+  $('#dAdd').onclick=()=>{ const t=tbl(dataT); addRows(t,1); persist(); renderData(); updateJoin(); };
+  $('#dGen').onclick=()=>{ const t=tbl(dataT); addRows(t,3); persist(); renderData(); updateJoin(); };
+  $('#dClose').onclick=closeData;
+  $('#fillAll').onclick=()=>fillAll();
+
   /* panel toggle / copy */
   function setCode(on){ document.body.classList.toggle('codeopen',on); }
   $('#toggleCode').onclick = ()=>setCode(!document.body.classList.contains('codeopen'));
   $('#copyCode').onclick = async ()=>{ try{ await navigator.clipboard.writeText(buildSql()); toast('SQL copied'); }catch(e){ toast('Use Export SQL → Copy'); } };
   setCode(innerWidth>900); updateJoin();
+  if(fresh) fillAll(true);
 
   applyView(); renderAll();
 })();
