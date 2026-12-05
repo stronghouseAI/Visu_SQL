@@ -10,6 +10,10 @@ Everything lives in a single file: [`index.html`](index.html). No build step, no
 - **Connect tables**: drag from a column's dot to another column to draw a relationship (N → 1)
 - **Import SQL**: paste `CREATE TABLE` statements or load a `.sql` file and see the relationships instantly
   (inline `REFERENCES`, table-level `FOREIGN KEY`, and `ALTER TABLE ... ADD FOREIGN KEY`)
+- **Live SQL panel**: the `CREATE TABLE` code updates as you edit, colour-matched to each table
+- **Two-way hover**: hover a column, table or relationship line and the matching SQL lights up (and the other way round)
+- **Explainer tooltips**: hover a column, PK/NN/UQ badge, table or line to see its SQL and a plain-English explanation
+- **JOIN examples**: click a relationship line to see the `SELECT … JOIN …` query that follows it
 - **Export SQL**: turns your diagram into `CREATE TABLE` statements with foreign keys
 - **Pan / zoom / fit**, drag tables around, autosaves to your browser (localStorage)
 

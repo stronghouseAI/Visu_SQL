@@ -77,6 +77,32 @@
   #impMsg{padding:0 12px 12px;min-height:18px}
   #impMsg.err{color:var(--danger)}
   #zoom{position:absolute;left:14px;bottom:14px;display:flex;gap:6px;align-items:center;z-index:10}
+  body.codeopen #viewport{right:380px}
+  body.codeopen #zoom{}
+  #code{position:absolute;right:0;top:48px;bottom:0;width:380px;display:none;flex-direction:column;background:var(--panel);border-left:1px solid var(--line);z-index:9}
+  body.codeopen #code{display:flex}
+  #code .bar{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line)}
+  #code .bar b{flex:1}
+  #codeBody{position:relative;flex:1;overflow:auto;padding:10px 0;font:12px/1.65 ui-monospace,Menlo,Consolas,monospace;color:#cfe0ff}
+  #codeBody .blk{margin:0 0 14px;border-left:4px solid var(--tc,transparent)}
+  #codeBody .ln.hd{font-weight:700}
+  #codeBody .blk.hl{background:rgba(91,140,255,.08)}
+  #codeBody .ln{padding:0 12px;white-space:pre}
+  #codeBody .ln.in{padding-left:30px}
+  #codeBody .ln.in:hover{background:#1c2438;cursor:default}
+  #codeBody .ln.hl{background:#26365f}
+  #codeBody .empty{padding:14px;color:var(--mute);font:13px system-ui}
+  .kw{color:#7fb2ff;font-weight:600}.ty{color:#7de3c0}
+  #joinBox{border-top:1px solid var(--line);padding:10px 12px;max-height:40%;overflow:auto}
+  #joinBox .jh{font-weight:700;margin-bottom:6px}
+  pre.code,.tipcode{margin:6px 0;padding:8px 10px;background:#0b0f19;border:1px solid var(--line);border-radius:6px;font:12px/1.55 ui-monospace,Menlo,Consolas,monospace;color:#cfe0ff;white-space:pre-wrap;word-break:break-word}
+  #tip{position:fixed;display:none;max-width:360px;background:#161c2b;border:1px solid #3a4568;border-radius:10px;padding:10px 12px;box-shadow:0 10px 32px rgba(0,0,0,.55);z-index:40;pointer-events:none;font-size:12.5px}
+  #tip .tt{font-weight:700;margin-bottom:2px}
+  #tip ul{margin:6px 0 0;padding-left:16px;color:#c3cbe3}
+  #tip li{margin:2px 0}
+  .row.hl{background:#2a3d73!important}
+  .table.hl{outline:2px solid var(--accent)}
+  #wires g.hov path.vis{stroke:#9fb3ff;stroke-width:3.5}
   #toast{position:absolute;left:50%;top:60px;transform:translateX(-50%);background:#222a40;border:1px solid var(--line);padding:6px 12px;border-radius:8px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:30}
   #toast.show{opacity:1}
 </style>
@@ -85,11 +111,12 @@
 <header>
   <h1>🗄️ Schema Designer</h1>
   <button class="btn primary" id="addTable">+ New table</button>
+  <button class="btn" id="toggleCode">SQL panel</button>
   <button class="btn" id="showImp">Import SQL</button>
   <button class="btn" id="showSql">Export SQL</button>
   <button class="btn" id="clearAll">Clear all</button>
   <span class="sp"></span>
-  <span class="hint">Drag from a column's ○ dot to another column to link them · click a line, then Delete</span>
+  <span class="hint">Hover anything to see its SQL · drag from a column's ○ dot to another column to link them · click a line, then Delete</span>
 </header>
 <div id="viewport">
   <div id="world">
@@ -102,6 +129,12 @@
   <button class="btn" id="zout">－</button>
   <button class="btn" id="zfit">Fit</button>
 </div>
+<div id="code">
+  <div class="bar"><b>Live SQL</b><button class="btn" id="copyCode">Copy</button></div>
+  <div id="codeBody"></div>
+  <div id="joinBox"></div>
+</div>
+<div id="tip"></div>
 <div id="sql">
   <div class="bar"><b>SQL</b><button class="btn" id="copySql">Copy</button><button class="btn" id="closeSql">✕</button></div>
   <pre id="sqlOut"></pre>
@@ -130,7 +163,7 @@
 
   let S = load() || sample();
   let view = S.view || {x:60,y:40,z:1};
-  let selRel = null;
+  let selRel = null, lastSel = null;
 
   function sample(){
     const u = uid(), p = uid(), uc = uid(), pc = uid(), pu = uid();
@@ -151,7 +184,7 @@
   }
   function load(){ try{ const d = JSON.parse(localStorage.getItem(KEY)); return d && d.tables ? d : null }catch(e){ return null } }
   let saveT;
-  function save(){ clearTimeout(saveT); saveT = setTimeout(()=>{ try{ S.view = view; localStorage.setItem(KEY, JSON.stringify(S)) }catch(e){} }, 200); }
+  function save(){ renderCode(); clearTimeout(saveT); saveT = setTimeout(()=>{ try{ S.view = view; localStorage.setItem(KEY, JSON.stringify(S)) }catch(e){} }, 200); }
   function toast(m){ const t=$('#toast'); t.textContent=m; t.classList.add('show'); setTimeout(()=>t.classList.remove('show'),1600); }
 
   const tbl = id => S.tables.find(t=>t.id===id);
@@ -260,6 +293,7 @@
       h += '</g>';
     });
     wires.innerHTML = h;
+    if(selRel!==lastSel){ lastSel=selRel; updateJoin(); }
   }
   wires.addEventListener('pointerdown',e=>{
     const d = e.target.closest('[data-del]');
@@ -275,7 +309,7 @@
     if(e.key==='Escape'){ selRel=null; drawWires(); }
   });
 
-  function renderAll(){ renderTables(); drawWires(); }
+  function renderAll(){ renderTables(); drawWires(); renderCode(); }
 
   /* ---------- pointer -> world coords ---------- */
   function toWorld(e){ const r = vp.getBoundingClientRect(); return {x:(e.clientX-r.left-view.x)/view.z, y:(e.clientY-r.top-view.y)/view.z}; }
@@ -487,6 +521,167 @@
     const f = e.target.files[0]; if(!f) return;
     const r = new FileReader(); r.onload = ()=>{ $('#impText').value = r.result; }; r.readAsText(f); e.target.value='';
   });
+
+  /* ---------- live SQL panel, hover tooltips ---------- */
+  const esc = s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const sqlHl = s=>esc(s)
+    .replace(/\b(CREATE TABLE|PRIMARY KEY|FOREIGN KEY|REFERENCES|NOT NULL|UNIQUE|SELECT|FROM|JOIN|ON)\b/g,'<span class="kw">$1</span>')
+    .replace(/\b(SERIAL|BIGINT|INT|VARCHAR|TEXT|BOOLEAN|TIMESTAMP|DATE|DECIMAL|FLOAT|UUID|JSON)\b/g,'<span class="ty">$1</span>');
+  const TYPE_INFO = {SERIAL:'an auto-numbering whole number (1, 2, 3…)',INT:'a whole number',BIGINT:'a very large whole number',
+    VARCHAR:'text up to a maximum length',TEXT:'text of any length',BOOLEAN:'true or false',DATE:'a calendar date',
+    TIMESTAMP:'a date and time',DECIMAL:'an exact decimal number (good for money)',FLOAT:'an approximate decimal number',
+    UUID:'a globally unique ID',JSON:'structured JSON data'};
+  const typeInfo = ty => TYPE_INFO[String(ty).replace(/\(.*/,'').toUpperCase()] || '';
+
+  function colLine(t,c){
+    const pks = t.cols.filter(x=>x.pk).length;
+    let l = ident(c.name)+' '+c.type;
+    if(pks===1 && c.pk) l += ' PRIMARY KEY'; else if(c.nn && !c.pk) l += ' NOT NULL';
+    if(c.uq && !c.pk) l += ' UNIQUE';
+    return l;
+  }
+  function fkInfo(r){
+    const a=tbl(r.from.t), b=tbl(r.to.t); if(!a||!b) return null;
+    const fc=a.cols.find(c=>c.id===r.from.c), tc=b.cols.find(c=>c.id===r.to.c); if(!fc||!tc) return null;
+    return {a,b,fc,tc,sql:`FOREIGN KEY (${ident(fc.name)}) REFERENCES ${ident(b.name)}(${ident(tc.name)})`};
+  }
+  function tableItems(t){
+    const items = t.cols.map(c=>({t:t.id,c:c.id,s:colLine(t,c)}));
+    const pks = t.cols.filter(c=>c.pk);
+    if(pks.length>1) items.push({t:t.id,s:'PRIMARY KEY ('+pks.map(c=>ident(c.name)).join(', ')+')'});
+    S.rels.filter(r=>r.from.t===t.id).forEach(r=>{ const f=fkInfo(r); if(f) items.push({t:t.id,c:r.from.c,r:r.id,s:f.sql}); });
+    return items;
+  }
+  const tableSql = t => `CREATE TABLE ${ident(t.name)} (\n`+tableItems(t).map(i=>'  '+i.s).join(',\n')+'\n);';
+  const joinSql = r => { const f=fkInfo(r); const A=ident(f.a.name), B=ident(f.b.name);
+    return `SELECT *\nFROM ${A}\nJOIN ${B}\n  ON ${A}.${ident(f.fc.name)} = ${B}.${ident(f.tc.name)};`; };
+
+  const codeBody = $('#codeBody');
+  function renderCode(){
+    if(!S.tables.length){ codeBody.innerHTML='<div class="empty">Create a table to see its SQL here.</div>'; return; }
+    codeBody.innerHTML = S.tables.map(t=>{
+      const items = tableItems(t);
+      return `<div class="blk" data-t="${t.id}" style="--tc:${t.color}"><div class="ln hd" data-t="${t.id}">${sqlHl('CREATE TABLE '+ident(t.name)+' (')}</div>`
+        + items.map((it,i)=>`<div class="ln in" data-t="${it.t}"${it.c?` data-c="${it.c}"`:''}${it.r?` data-r="${it.r}"`:''}>${sqlHl(it.s)}${i<items.length-1?',':''}</div>`).join('')
+        + '<div class="ln">);</div></div>';
+    }).join('');
+  }
+  function updateJoin(){
+    const box=$('#joinBox'), r=S.rels.find(x=>x.id===selRel), f=r&&fkInfo(r);
+    if(!f){ box.innerHTML='<div class="jh">JOIN example</div><div class="hint">Click a relationship line to see the query that follows it.</div>'; return; }
+    box.innerHTML = `<div class="jh">JOIN for ${esc(f.a.name)} → ${esc(f.b.name)}</div><pre class="code">${sqlHl(joinSql(r))}</pre>
+      <div class="hint">Reads: for each row in <b>${esc(f.a.name)}</b>, find the <b>${esc(f.b.name)}</b> row whose <b>${esc(f.tc.name)}</b> equals <b>${esc(f.a.name)}.${esc(f.fc.name)}</b>, and glue them together.</div>`;
+  }
+
+  /* tooltip content */
+  const code = s => `<div class="tipcode">${sqlHl(s)}</div>`;
+  function rowTip(t,c){
+    let h = `<div class="tt">${esc(t.name)}.${esc(c.name)}</div>` + code(colLine(t,c));
+    S.rels.filter(r=>r.from.c===c.id).forEach(r=>{ const f=fkInfo(r); if(f) h+=code(f.sql); });
+    let li = `<li><b>${esc(c.type)}</b>${typeInfo(c.type)?': '+typeInfo(c.type):''}</li>`;
+    if(c.pk) li+='<li><b>Primary key</b>: uniquely identifies each row; can never be empty.</li>';
+    else { if(c.nn) li+='<li><b>NOT NULL</b>: a value is required.</li>'; if(c.uq) li+='<li><b>UNIQUE</b>: no two rows can share a value.</li>'; }
+    S.rels.filter(r=>r.from.c===c.id).forEach(r=>{ const f=fkInfo(r); if(f) li+=`<li><b>Foreign key</b>: every value must match an existing <b>${esc(f.b.name)}.${esc(f.tc.name)}</b>.</li>`; });
+    S.rels.filter(r=>r.to.c===c.id).forEach(r=>{ const f=fkInfo(r); if(f) li+=`<li>Referenced by <b>${esc(f.a.name)}.${esc(f.fc.name)}</b>.</li>`; });
+    return h+`<ul>${li}</ul>`;
+  }
+  const BADGE = {
+    pk:['PRIMARY KEY','Uniquely identifies each row. Can never be empty or repeated.',' PRIMARY KEY'],
+    nn:['NOT NULL','A value is required; the row can’t be saved without it.',' NOT NULL'],
+    uq:['UNIQUE','No two rows may hold the same value in this column.',' UNIQUE']};
+  function badgeTip(k,t,c){
+    const [name,desc,suffix]=BADGE[k];
+    return `<div class="tt">${name} <span style="color:var(--mute);font-weight:400">· ${c[k]?'on':'off'}, click to toggle</span></div><div>${desc}</div>`
+      + code(ident(c.name)+' '+c.type+suffix);
+  }
+  function headTip(t){ return `<div class="tt">Table “${esc(t.name)}”</div>`+code(tableSql(t)); }
+  function wireTip(r){
+    const f=fkInfo(r); if(!f) return '';
+    const one = f.fc.pk || f.fc.uq;
+    return `<div class="tt">${esc(f.a.name)}.${esc(f.fc.name)} → ${esc(f.b.name)}.${esc(f.tc.name)}</div>`
+      + `<div>${one?`Each <b>${esc(f.a.name)}</b> row matches at most one <b>${esc(f.b.name)}</b> row (one-to-one).`
+                   :`Many <b>${esc(f.a.name)}</b> rows can point to one <b>${esc(f.b.name)}</b> row (many-to-one).`}</div>`
+      + code(f.sql) + code(joinSql(r));
+  }
+
+  /* tooltip + two-way highlight */
+  const tip = $('#tip'); let tipOn=false, mx=0, my=0, down=false;
+  function placeTip(){
+    const w=tip.offsetWidth, h=tip.offsetHeight; let x=mx+16, y=my+18;
+    if(x+w>innerWidth-8) x=mx-w-16; if(x<8) x=8;
+    if(y+h>innerHeight-8) y=innerHeight-h-8; if(y<8) y=8;
+    tip.style.left=x+'px'; tip.style.top=y+'px';
+  }
+  function showTip(h){ if(!h){ hideTip(); return; } tip.innerHTML=h; tip.style.display='block'; tipOn=true; placeTip(); }
+  function hideTip(){ tip.style.display='none'; tipOn=false; }
+  function clearHl(){ document.querySelectorAll('.hl,.hov').forEach(e=>e.classList.remove('hl','hov')); }
+  const rowEl = cid => tablesEl.querySelector(`.row[data-c="${cid}"]`);
+  const tableEl = tid => tablesEl.querySelector(`.table[data-t="${tid}"]`);
+  const wireEl = rid => wires.querySelector(`g[data-r="${rid}"]`);
+  function scrollCode(el){
+    const b=codeBody; if(!el) return;
+    if(el.offsetTop < b.scrollTop+8) b.scrollTop = el.offsetTop-12;
+    else if(el.offsetTop+el.offsetHeight > b.scrollTop+b.clientHeight-8) b.scrollTop = el.offsetTop+el.offsetHeight-b.clientHeight+12;
+  }
+  function focusItem(k, fromCode){
+    clearHl(); let html='';
+    if(k.r){
+      const r=S.rels.find(x=>x.id===k.r); if(!r) return;
+      rowEl(r.from.c)?.classList.add('hl'); rowEl(r.to.c)?.classList.add('hl');
+      wireEl(r.id)?.classList.add('hov');
+      codeBody.querySelectorAll(`.ln[data-r="${r.id}"]`).forEach(x=>x.classList.add('hl'));
+      html = wireTip(r);
+    } else if(k.c){
+      const t=tbl(k.t), c=t&&t.cols.find(x=>x.id===k.c); if(!c) return;
+      rowEl(c.id)?.classList.add('hl');
+      S.rels.filter(r=>r.from.c===c.id||r.to.c===c.id).forEach(r=>{
+        wireEl(r.id)?.classList.add('hov');
+        rowEl(r.from.c===c.id?r.to.c:r.from.c)?.classList.add('hl');
+      });
+      codeBody.querySelectorAll(`.ln[data-c="${c.id}"]`).forEach(x=>x.classList.add('hl'));
+      html = k.badge ? badgeTip(k.badge,t,c) : k.dot
+        ? '<div class="tt">Connect</div><div>Drag from this dot onto another column to create a foreign key between them.</div>'
+        : rowTip(t,c);
+    } else {
+      const t=tbl(k.t); if(!t) return;
+      tableEl(t.id)?.classList.add('hl');
+      codeBody.querySelector(`.blk[data-t="${t.id}"]`)?.classList.add('hl');
+      S.rels.filter(r=>r.from.t===t.id||r.to.t===t.id).forEach(r=>{
+        wireEl(r.id)?.classList.add('hov'); tableEl(r.from.t===t.id?r.to.t:r.from.t)?.classList.add('hl');
+      });
+      html = headTip(t);
+    }
+    if(!fromCode) scrollCode(codeBody.querySelector('.ln.hl, .blk.hl'));
+    showTip(html);
+  }
+  document.addEventListener('mousemove',e=>{ mx=e.clientX; my=e.clientY; if(tipOn) placeTip(); });
+  addEventListener('pointerdown',()=>{ down=true; hideTip(); clearHl(); },true);
+  addEventListener('pointerup',()=>{ down=false; },true);
+  vp.addEventListener('mouseover',e=>{
+    if(down) return;
+    const el=e.target, dot=el.closest('.dot'), tag=el.closest('.tag'), row=el.closest('.row'), head=el.closest('.thead'), g=el.closest('#wires g[data-r]');
+    if(row){ const k={t:row.dataset.t,c:row.dataset.c};
+      if(dot) k.dot=1; else if(tag) k.badge=['pk','nn','uq'].find(x=>tag.classList.contains(x));
+      focusItem(k); }
+    else if(head) focusItem({t:head.parentNode.dataset.t});
+    else if(g) focusItem({r:g.dataset.r});
+    else { hideTip(); clearHl(); }
+  });
+  vp.addEventListener('mouseleave',()=>{ hideTip(); clearHl(); });
+  codeBody.addEventListener('mouseover',e=>{
+    if(down) return;
+    const ln=e.target.closest('.ln'); if(!ln||!ln.dataset.t){ hideTip(); clearHl(); return; }
+    if(ln.dataset.r) focusItem({r:ln.dataset.r},true);
+    else if(ln.dataset.c) focusItem({t:ln.dataset.t,c:ln.dataset.c},true);
+    else focusItem({t:ln.dataset.t},true);
+  });
+  codeBody.addEventListener('mouseleave',()=>{ hideTip(); clearHl(); });
+
+  /* panel toggle / copy */
+  function setCode(on){ document.body.classList.toggle('codeopen',on); }
+  $('#toggleCode').onclick = ()=>setCode(!document.body.classList.contains('codeopen'));
+  $('#copyCode').onclick = async ()=>{ try{ await navigator.clipboard.writeText(buildSql()); toast('SQL copied'); }catch(e){ toast('Use Export SQL → Copy'); } };
+  setCode(innerWidth>900); updateJoin();
 
   applyView(); renderAll();
 })();
